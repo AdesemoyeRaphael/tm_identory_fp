@@ -66,7 +66,7 @@ def collate_fp_records(base_dir: str = "fingerprints") -> None:
         with open(out_path, "w") as f:
             json.dump(records, f, indent=2)
 
-        print(f"[{folder_name}] {len(records)} records saved to {out_path}")
+        logger.info(f"[{folder_name}] {len(records)} records saved to {out_path}")
 
         # Cleanup individual files and folder
         for filename in os.listdir(folder):
@@ -75,7 +75,7 @@ def collate_fp_records(base_dir: str = "fingerprints") -> None:
         # os.rmdir(folder)
         shutil.rmtree(folder)
 
-        print(f"[{folder_name}] individual files cleaned up")
+        logger.info(f"[{folder_name}] individual files cleaned up")
 
 
 if __name__ == "__main__":
