@@ -72,7 +72,6 @@ def collate_fp_records(base_dir: str = "fingerprints") -> None:
         for filename in os.listdir(folder):
             if filename.endswith(".json"):
                 os.remove(os.path.join(folder, filename))
-        # os.rmdir(folder)
         shutil.rmtree(folder)
 
         logger.info(f"[{folder_name}] individual files cleaned up")
@@ -98,6 +97,7 @@ if __name__ == "__main__":
     for batch_num, batch in enumerate(batches, start=1):
         logger.info(f"Batch {batch_num}/{len(batches)} — starting {len(batch)} workers")
 
+        batch_processes = []
         for item in batch:
             p = Process(
                 target=worker_wrapper,
@@ -105,18 +105,21 @@ if __name__ == "__main__":
             )
             p.start()
             all_processes.append(p)
+            batch_processes.append(p)
             time.sleep(2)
             logger.info(f"  Started profile {item['profile_id']}")
+
+        # Wait for all workers in this batch to finish before starting next
+        for p in batch_processes:
+            p.join()
+            
+        collate_fp_records()
+        logger.info(f"Batch {batch_num}/{len(batches)} complete.")
 
         # Wait between batches (skip delay after the last one)
         if batch_num < len(batches):
             logger.info(f"Waiting {BATCH_DELAY}s before next batch...")
             time.sleep(BATCH_DELAY)
 
-    logger.info("All batches launched — waiting for workers to finish...")
-    for p in all_processes:
-        p.join()
-
-    logger.info("All workers done.")
-    collate_fp_records() 
-    
+    logger.info("All batches done.")
+    collate_fp_records()
