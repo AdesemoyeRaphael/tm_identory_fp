@@ -3,6 +3,7 @@ import time
 import logging
 import os
 import json
+import ast
 from multiprocessing import Process
 from worker import run_worker
 from profiles import get_profiles
@@ -14,12 +15,20 @@ logging.basicConfig(
 logger = logging.getLogger("Manager")
 
 # ── How many profiles to load ── same as how many threads to launch
-MIN_PROFILES = 0
-MAX_PROFILES = 3
+MIN_PROFILES = int(os.getenv("MIN_PROFILES"))
+MAX_PROFILES = int(os.getenv("MAX_PROFILES"))
 
 # ── Batching config ──
-BATCH_SIZE  = 5    # how many workers to launch at once
-BATCH_DELAY = 10   # seconds to wait before launching the next batch
+BATCH_SIZE  = int(os.getenv("BATCH_SIZE"))    # how many workers to launch at once
+BATCH_DELAY = int(os.getenv("BATCH_DELAY"))   # seconds to wait before launching the next batch
+
+get_profiles_args = {
+    "profile_number": MAX_PROFILES,
+    "platform": os.getenv("OS_TYPE"),
+    "platform_version": os.getenv("OS_VERSION"),
+    "chrome_version": os.getenv("CHROME_VERSION"),
+    "one_time_profile": ast.literal_eval(os.getenv("ONE_TIME_PROFILE"))
+}
 
 
 def worker_wrapper(profile_id, email, password, proxy):
@@ -78,7 +87,7 @@ def collate_fp_records(base_dir: str = "fingerprints") -> None:
 
 
 if __name__ == "__main__":
-    profiles = get_profiles(MAX_PROFILES)
+    profiles = get_profiles(get_profiles_args['profile_number'], get_profiles_args['platform'], get_profiles_args['platform_version'], get_profiles_args['chrome_version'], get_profiles_args['one_time_profile'])
     profiles = profiles[MIN_PROFILES:MAX_PROFILES]
 
     profiles = [
