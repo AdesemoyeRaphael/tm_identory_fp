@@ -1,20 +1,31 @@
 # TM Identory FP
 
-A fingerprint viability tester for Ticketmaster using Identory anti-detect browsers and Playwright. Runs multiple browser profiles in parallel, attempts login, classifies each profile as good or bad based on detection outcome, and saves the fingerprint data for analysis.
+A fingerprint viability tester for Ticketmaster using Identory anti-detect browsers and Playwright. Runs multiple browser profiles in parallel, attempts login, classifies each profile by security level based on detection outcome, and saves the fingerprint data for analysis.
 
 ---
 
 ## How It Works
 
-1. Creates fresh Identory profiles based on the configured OS/browser settings
-2. Assigns each profile a credential pair from `login_credentials.csv` and a proxy from `proxies.txt`
-3. Launches profiles in batches as separate processes
-4. Each worker navigates to the target URL and attempts login
-5. Detects outcome — bot detection flag or successful login
-6. Saves the full raw Identory profile JSON to `browser_profiles/`
-7. Saves the fingerprint snapshot to `fingerprints/good/` or `fingerprints/bad/`
-8. After each batch completes, individual files are collated into `good_records.json` and `bad_records.json`
-9. A final collation pass runs after all batches finish
+1. Clears existing fingerprint records and browser profiles for a fresh run
+2. Creates fresh Identory profiles based on the configured OS/browser settings
+3. Assigns each profile a credential pair from `login_credentials.csv` and a proxy from `proxies.txt`
+4. Launches profiles in batches as separate processes
+5. Each worker navigates to the target URL and attempts login
+6. Detects outcome and classifies the fingerprint as `clean`, `flagged`, or `blocked`
+7. Saves the full raw Identory profile JSON to `browser_profiles/`
+8. Saves the fingerprint snapshot to the matching security level folder under `fingerprints/`
+9. After each batch completes, individual files are collated into `{level}_records.json`
+10. A final collation pass and total count log runs after all batches finish
+
+---
+
+## Security Levels
+
+| Level | Description |
+|---|---|
+| `clean` | Login succeeded — h1 confirmed as "My Profile", no detection |
+| `flagged` | Login succeeded but landed on unexpected page — partial or soft detection |
+| `blocked` | TM's bot detection explicitly flagged the fingerprint ("paused" action section) |
 
 ---
 
@@ -31,10 +42,12 @@ tm_identory_fp/
 ├── browser_profiles/
 │   └── {profile_id}.json   # Full raw Identory profile JSON saved per worker
 └── fingerprints/
-    ├── good/               # Per-profile FP files for successful logins (temp)
-    ├── bad/                # Per-profile FP files for detected profiles (temp)
-    ├── good_records.json   # Collated good fingerprints
-    └── bad_records.json    # Collated bad fingerprints
+    ├── clean/              # Per-profile FP files for successful logins (temp)
+    ├── flagged/            # Per-profile FP files for soft detections (temp)
+    ├── blocked/            # Per-profile FP files for hard detections (temp)
+    ├── clean_records.json  # Collated clean fingerprints
+    ├── flagged_records.json# Collated flagged fingerprints
+    └── blocked_records.json# Collated blocked fingerprints
 ```
 
 ---
@@ -121,10 +134,10 @@ python manager.py
 ## Output Files
 
 ### `browser_profiles/{profile_id}.json`
-The full raw Identory profile object saved after each worker run. Contains all profile settings including proxy config, fingerprint overrides, WebGL/WebGPU values, screen size, fonts, and more. Useful for replaying or importing specific profiles back into Identory.
+The full raw Identory profile object saved after each worker run. Contains all profile settings including proxy config, fingerprint overrides, WebGL/WebGPU values, screen size, fonts, and more. Cleared automatically at the start of each run.
 
-### `fingerprints/good_records.json` / `fingerprints/bad_records.json`
-Collated arrays of extracted fingerprint snapshots, labelled by outcome. Each record is a structured subset of the profile data — see structure below.
+### `fingerprints/{level}_records.json`
+Collated arrays of extracted fingerprint snapshots grouped by security level — `clean_records.json`, `flagged_records.json`, and `blocked_records.json`. Cleared automatically at the start of each run so each run produces a fresh dataset.
 
 ---
 
@@ -135,6 +148,7 @@ Each saved record contains:
 ```json
 {
   "profile_id": "...",
+  "security_level": "clean",
   "ip": "...",
   "proxy": { },
   "os": { "name": "Windows 11", "version": "NT 10.0.2" },
@@ -164,7 +178,8 @@ Each saved record contains:
 
 - Identory must be running locally before launching the manager
 - Fresh profiles are created on every run based on the env config
+- Both `fingerprints/` records and `browser_profiles/` are cleared at startup on every run
 - Credentials cycle round-robin if profiles outnumber credential pairs
 - Collation runs after each batch and again at the end as a final sweep
 - Individual fingerprint files are deleted after collation; only the `_records.json` files are kept
-- `browser_profiles/` files are not deleted automatically — clean them up manually between runs if needed
+- Record counts per security level are logged after each batch so you can track progress
