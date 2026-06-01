@@ -1,38 +1,44 @@
 import os
 import random
-import json
 import pandas as pd
 from identory import IdentoryWrapper
 from dotenv import load_dotenv
 load_dotenv()
 
 
-def create_profiles(total_profiles=1):
-    identory = IdentoryWrapper(os.getenv("IDENTORY_API_KEY"), auto_launch=False)
+def create_profiles(total_profiles=1, platform="Win32", platform_version="NT 10.0", chrome_version="148.0.7778.168", one_time_profile=True):
+    identory = IdentoryWrapper(os.getenv("IDENTORY_API_KEY"))
     created_profiles = []
-    profiles = identory.get_profiles()
     profile_name = None
-    if len(profiles) > 0:
-        profile = profiles[-1]
-        profile_name = profile['name']
-        if profile_name is None:
-            profile_number = 0
-        else:
-            profile_number = int(profile_name.split(" ")[-1])
+    profile_number = 0
+    for attempt in range(5):
+        try:
+            profiles = identory.get_profiles()
+            print(f"Got {len(profiles)} profiles")
+            break
+        except Exception as e:
+            print(f"Error getting profiles: {e}")
     else:
-        profile_number = 0
+        raise Exception("Failed to get profiles after 5 attempts")
     for i in range(total_profiles):
         profile_number += 1
         profile_name = f"Profile {profile_number}"
         print(f"Creating profile: {profile_name}")
-        new_profile = identory.create_profile(profile_name)
-        created_profiles.append(new_profile['name'])
+        new_profile = identory.create_profile(
+            profile_name,
+            uponStartup="DO_NOTHING",
+            platform=platform,
+            platformVersion=platform_version,
+            chromeVersion=chrome_version,
+            oneTimeProfile=one_time_profile
+        )
+        created_profiles.append(new_profile)
         print(f"Created profile: {new_profile['name']}")
     print(f"Created {len(created_profiles)} profiles")
     return created_profiles
 
 
-def get_profiles(max_profiles=1):
+def get_profiles(max_profiles=1, platform="Win32", platform_version="NT 10.0", chrome_version="148.0.7778.168", one_time_profile=True):
     # Load proxies
     with open("proxies.txt", "r") as f:
         proxies_txt = f.readlines()
@@ -55,17 +61,8 @@ def get_profiles(max_profiles=1):
     emails = df["email"].tolist()
     passwords = df["password"].tolist()
 
-    identory = IdentoryWrapper(
-        os.getenv("IDENTORY_API_KEY"),
-        auto_launch=False
-    )
-    identory_profiles = identory.get_profiles()
-    if identory_profiles == [] or len(identory_profiles) < max_profiles:
-        print("Not enough profiles, creating more...")
-        number_of_profiles_to_create = max_profiles - len(identory_profiles)
-        create_profiles(number_of_profiles_to_create)
-        identory_profiles = identory.get_profiles()
-    identory_profiles = identory_profiles[:max_profiles]
+    profiles_created = create_profiles(max_profiles, platform, platform_version, chrome_version, one_time_profile)
+    identory_profiles = profiles_created
 
     profiles = []
 
