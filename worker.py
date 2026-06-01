@@ -250,6 +250,7 @@ class TMWorker:
                 if "paused" in action_text_text.lower():
                     self.logger.info("Browser fingerprint detected")
                     await self.save_bad_fp()
+                    self.save_browser_profile()
                     return {
                         'success': False,
                         'error': "Browser fingerprint detected"
@@ -324,6 +325,7 @@ class TMWorker:
             if text_cont.lower().strip() == "my profile":
                 self.logger.info("Browser is good")
                 await self.save_good_fp()
+                self.save_browser_profile()
                 return {
                     'success': True,
                     'error': None
@@ -453,6 +455,13 @@ class TMWorker:
         filepath = os.path.join(folder, f"{fingerprint['profile_id']}.json")
         with open(filepath, "w") as f:
             json.dump(fingerprint, f, indent=4)
+    
+    def save_browser_profile(self):
+        profile = self.identory.get_profile(self.profile_id)
+        os.makedirs("browser_profiles", exist_ok=True)
+        filepath = os.path.join("browser_profiles", f"{profile['id']}.json")
+        with open(filepath, "w") as f:
+            json.dump(profile, f, indent=4)
 
     async def save_good_fp(self):
         self.logger.info("Saving good fingerprint...")
