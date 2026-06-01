@@ -14,17 +14,6 @@ logging.basicConfig(
     level=logging.INFO,
     format="\n%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
-load_dotenv()
-
-_file_locks: dict = {}
-_file_locks_mutex = threading.Lock()
-
-def _get_file_lock(filepath: str) -> threading.Lock:
-    """Return a per-file lock so concurrent processes don't corrupt records.json."""
-    with _file_locks_mutex:
-        if filepath not in _file_locks:
-            _file_locks[filepath] = threading.Lock()
-        return _file_locks[filepath]
 
 
 class TMWorker:
@@ -93,7 +82,7 @@ class TMWorker:
                     await self.close()
                     continue
                 
-                await asyncio.sleep(5)
+                # await asyncio.sleep(2)
                 await self.close()
                 self.logger.info(f"Run completed in attempt {attempt}")
                 return {
@@ -249,7 +238,7 @@ class TMWorker:
                 action_text_text = await action_text.text_content()
                 if "paused" in action_text_text.lower():
                     self.logger.info("Browser fingerprint detected")
-                    await self.save_bad_fp()
+                    await self.save_fp("blocked")
                     self.save_browser_profile()
                     return {
                         'success': False,
@@ -267,7 +256,6 @@ class TMWorker:
                 not_now_btn = await self.page.query_selector('button[type="button"]')
                 await not_now_btn.click()
             except Exception as e:
-                # self.logger.info("Can't find the selection for browser action")
                 pass
             
             try:
@@ -324,7 +312,7 @@ class TMWorker:
             text_cont = await text_cont.text_content()
             if text_cont.lower().strip() == "my profile":
                 self.logger.info("Browser is good")
-                await self.save_good_fp()
+                await self.save_fp("clean")
                 self.save_browser_profile()
                 return {
                     'success': True,
@@ -332,7 +320,8 @@ class TMWorker:
                 }
             else:
                 self.logger.info("couldn't find target text")
-                # await self.save_bad_fp()
+                await self.save_fp("flagged")
+                self.save_browser_profile()
                 return {
                     'success': False,
                     'error': "couldn't find target text"
@@ -340,6 +329,8 @@ class TMWorker:
 
         except Exception as e:
             self.logger.error(f"Error: {e}")
+            await self.save_fp("flagged")
+            self.save_browser_profile()
             return {
                 'success': False,
                 'error': f"Error confirming browser: {e}"
@@ -369,7 +360,7 @@ class TMWorker:
                 "error": f"Error closing browser: {e}"
             }
     
-    async def _build_fp(self, profile_details: dict) -> dict:
+    async def _build_fp(self, profile_details: dict, security_level: str) -> dict:
         """Build fingerprint record from Identory profile details."""
         os_name = "Windows 11" if profile_details["platformVersion"] == "NT 10.0.2" else "Windows 10"
 
@@ -389,6 +380,7 @@ class TMWorker:
 
         return {
             "profile_id": self.profile_id,
+            "security_level": security_level,
             "ip": profile_details["currentIp"],
             "proxy": {
                 "proxyType": profile_details.get("proxyType"),
@@ -463,30 +455,19 @@ class TMWorker:
         with open(filepath, "w") as f:
             json.dump(profile, f, indent=4)
 
-    async def save_good_fp(self):
-        self.logger.info("Saving good fingerprint...")
+    async def save_fp(self, security_level: str):
+        """Save fingerprint to the appropriate security level folder."""
+        self.logger.info(f"Saving {security_level} fingerprint...")
         try:
             profile_details = self.identory.get_profile(self.profile_id)
-            fingerprint = await self._build_fp(profile_details)
-            self._write_fp(fingerprint, "fingerprints/good")
-            self.logger.info("Good fingerprint saved.")
+            fingerprint = await self._build_fp(profile_details, security_level)
+            self._write_fp(fingerprint, f"fingerprints/{security_level}")
+            self.logger.info(f"{security_level.capitalize()} fingerprint saved.")
             return {"success": True, "error": None}
         except Exception as e:
-            self.logger.error(f"Error saving good fingerprint: {e}")
-            return {"success": False, "error": f"Error saving good fingerprint: {e}"}
+            self.logger.error(f"Error saving {security_level} fingerprint: {e}")
+            return {"success": False, "error": f"Error saving {security_level} fingerprint: {e}"}
 
-    async def save_bad_fp(self):
-        self.logger.info("Saving bad fingerprint...")
-        try:
-            profile_details = self.identory.get_profile(self.profile_id)
-            fingerprint = await self._build_fp(profile_details)
-            self._write_fp(fingerprint, "fingerprints/bad")
-            self.logger.info("Bad fingerprint saved.")
-            return {"success": True, "error": None}
-        except Exception as e:
-            self.logger.error(f"Error saving bad fingerprint: {e}")
-            return {"success": False, "error": f"Error saving bad fingerprint: {e}"}
-    
     def parse_webgpu(self, renderer: str):
         vendor = None
         architecture = None
