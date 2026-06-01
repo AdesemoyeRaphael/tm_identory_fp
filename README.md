@@ -6,13 +6,15 @@ A fingerprint viability tester for Ticketmaster using Identory anti-detect brows
 
 ## How It Works
 
-1. Loads Identory profiles (creates them if not enough exist)
+1. Creates fresh Identory profiles based on the configured OS/browser settings
 2. Assigns each profile a credential pair from `login_credentials.csv` and a proxy from `proxies.txt`
-3. Launches each profile in a separate process
-4. Navigates to the target URL and attempts login
+3. Launches profiles in batches as separate processes
+4. Each worker navigates to the target URL and attempts login
 5. Detects outcome — bot detection flag or successful login
-6. Saves the fingerprint snapshot to `fingerprints/good/` or `fingerprints/bad/`
-7. After all workers finish, collates individual files into `good_records.json` and `bad_records.json`
+6. Saves the full raw Identory profile JSON to `browser_profiles/`
+7. Saves the fingerprint snapshot to `fingerprints/good/` or `fingerprints/bad/`
+8. After each batch completes, individual files are collated into `good_records.json` and `bad_records.json`
+9. A final collation pass runs after all batches finish
 
 ---
 
@@ -22,10 +24,12 @@ A fingerprint viability tester for Ticketmaster using Identory anti-detect brows
 tm_identory_fp/
 ├── manager.py              # Entry point — launches batched workers, runs collation
 ├── worker.py               # TMWorker class — browser automation + FP capture
-├── profiles.py             # Identory profile management + credential/proxy assignment
+├── profiles.py             # Identory profile creation + credential/proxy assignment
 ├── login_credentials.csv   # Email/password pairs (email, password columns)
 ├── proxies.txt             # Proxy list (host:port:user:pass per line)
 ├── .env                    # Environment variables
+├── browser_profiles/
+│   └── {profile_id}.json   # Full raw Identory profile JSON saved per worker
 └── fingerprints/
     ├── good/               # Per-profile FP files for successful logins (temp)
     ├── bad/                # Per-profile FP files for detected profiles (temp)
@@ -56,6 +60,20 @@ Create a `.env` file:
 ```env
 IDENTORY_API_KEY=your_identory_api_key
 TARGET_URL=https://ticketmaster.com/member
+
+# Profile range
+MIN_PROFILES=0
+MAX_PROFILES=3
+
+# Batching
+BATCH_SIZE=5
+BATCH_DELAY=10
+
+# Profile config
+OS_TYPE=Win32
+OS_VERSION=NT 10.0.2
+CHROME_VERSION=148.0.7778.168
+ONE_TIME_PROFILE=True
 ```
 
 ### Input Files
@@ -77,14 +95,18 @@ host:port:username:password
 
 ## Configuration
 
-Edit the constants at the top of `manager.py`:
+All configuration is handled via `.env`:
 
 | Variable | Default | Description |
 |---|---|---|
 | `MIN_PROFILES` | `0` | Start index of profiles to use |
-| `MAX_PROFILES` | `3` | Max number of profiles to run |
+| `MAX_PROFILES` | `3` | Total number of profiles to create and run |
 | `BATCH_SIZE` | `5` | Profiles launched per batch |
-| `BATCH_DELAY` | `10` | Seconds between batches |
+| `BATCH_DELAY` | `10` | Seconds to wait after a batch completes before starting the next |
+| `OS_TYPE` | `Win32` | Platform passed to Identory profile creation |
+| `OS_VERSION` | `NT 10.0.2` | Platform version (NT 10.0.2 = Windows 11) |
+| `CHROME_VERSION` | `148.0.7778.168` | Chrome version for the browser profile |
+| `ONE_TIME_PROFILE` | `True` | Whether profiles are deleted after use |
 
 ---
 
@@ -93,6 +115,16 @@ Edit the constants at the top of `manager.py`:
 ```bash
 python manager.py
 ```
+
+---
+
+## Output Files
+
+### `browser_profiles/{profile_id}.json`
+The full raw Identory profile object saved after each worker run. Contains all profile settings including proxy config, fingerprint overrides, WebGL/WebGPU values, screen size, fonts, and more. Useful for replaying or importing specific profiles back into Identory.
+
+### `fingerprints/good_records.json` / `fingerprints/bad_records.json`
+Collated arrays of extracted fingerprint snapshots, labelled by outcome. Each record is a structured subset of the profile data — see structure below.
 
 ---
 
@@ -131,6 +163,8 @@ Each saved record contains:
 ## Notes
 
 - Identory must be running locally before launching the manager
-- Profiles are created automatically if fewer than `MAX_PROFILES` exist in Identory
+- Fresh profiles are created on every run based on the env config
 - Credentials cycle round-robin if profiles outnumber credential pairs
+- Collation runs after each batch and again at the end as a final sweep
 - Individual fingerprint files are deleted after collation; only the `_records.json` files are kept
+- `browser_profiles/` files are not deleted automatically — clean them up manually between runs if needed
