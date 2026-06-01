@@ -30,16 +30,33 @@ get_profiles_args = {
     "one_time_profile": ast.literal_eval(os.getenv("ONE_TIME_PROFILE"))
 }
 
+SECURITY_LEVELS = ["clean", "flagged", "blocked"]
+
 
 def worker_wrapper(profile_id, email, password, proxy):
     run_worker(profile_id, email, password, proxy)
 
+
+def clear_existing_records(base_dir: str = "fingerprints") -> None:
+    """Delete collated record files at the start of a fresh run."""
+    for level in SECURITY_LEVELS:
+        out_path = os.path.join(base_dir, f"{level}_records.json")
+        if os.path.exists(out_path):
+            os.remove(out_path)
+            logger.info(f"Cleared existing {out_path}")
+
+def clear_browser_profiles(base_dir: str = "browser_profiles") -> None:
+    if os.path.exists(base_dir):
+        shutil.rmtree(base_dir)
+        logger.info(f"Cleared existing {base_dir}")
+
+
 def collate_fp_records(base_dir: str = "fingerprints") -> None:
-    for folder_name in ["good", "bad"]:
-        folder = os.path.join(base_dir, folder_name)
+    for level in SECURITY_LEVELS:
+        folder = os.path.join(base_dir, level)
 
         # Load existing collated records if available
-        out_path = os.path.join(base_dir, f"{folder_name}_records.json")
+        out_path = os.path.join(base_dir, f"{level}_records.json")
         records = []
         if os.path.exists(out_path):
             with open(out_path, "r") as f:
@@ -75,7 +92,7 @@ def collate_fp_records(base_dir: str = "fingerprints") -> None:
         with open(out_path, "w") as f:
             json.dump(records, f, indent=2)
 
-        logger.info(f"[{folder_name}] {len(records)} records saved to {out_path}")
+        logger.info(f"[{level}] {len(records)} records saved to {out_path}")
 
         # Cleanup individual files and folder
         for filename in os.listdir(folder):
@@ -83,10 +100,31 @@ def collate_fp_records(base_dir: str = "fingerprints") -> None:
                 os.remove(os.path.join(folder, filename))
         shutil.rmtree(folder)
 
-        logger.info(f"[{folder_name}] individual files cleaned up")
+        logger.info(f"[{level}] individual files cleaned up")
+
+
+def log_totals(base_dir: str = "fingerprints") -> None:
+    """Log current record counts across all security levels."""
+    total = 0
+    for level in SECURITY_LEVELS:
+        out_path = os.path.join(base_dir, f"{level}_records.json")
+        count = 0
+        if os.path.exists(out_path):
+            with open(out_path, "r") as f:
+                try:
+                    count = len(json.load(f))
+                except json.JSONDecodeError:
+                    pass
+        logger.info(f"  [{level}] {count} records")
+        total += count
+    logger.info(f"  Total: {total} records")
 
 
 if __name__ == "__main__":
+    # Clear existing records for a fresh run
+    clear_existing_records()
+    clear_browser_profiles()
+
     profiles = get_profiles(get_profiles_args['profile_number'], get_profiles_args['platform'], get_profiles_args['platform_version'], get_profiles_args['chrome_version'], get_profiles_args['one_time_profile'])
     profiles = profiles[MIN_PROFILES:MAX_PROFILES]
 
@@ -121,9 +159,10 @@ if __name__ == "__main__":
         # Wait for all workers in this batch to finish before starting next
         for p in batch_processes:
             p.join()
-            
+
         collate_fp_records()
         logger.info(f"Batch {batch_num}/{len(batches)} complete.")
+        log_totals()
 
         # Wait between batches (skip delay after the last one)
         if batch_num < len(batches):
@@ -132,3 +171,4 @@ if __name__ == "__main__":
 
     logger.info("All batches done.")
     collate_fp_records()
+    log_totals()
