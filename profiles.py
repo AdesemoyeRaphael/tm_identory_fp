@@ -1,6 +1,5 @@
 import os
 import random
-import pandas as pd
 from identory import IdentoryWrapper
 from dotenv import load_dotenv
 load_dotenv()
@@ -9,7 +8,6 @@ load_dotenv()
 def create_profiles(total_profiles=1, platform="Win32", platform_version="NT 10.0", chrome_version="148.0.7778.168", one_time_profile=True):
     identory = IdentoryWrapper(os.getenv("IDENTORY_API_KEY"), auto_launch=True)
     created_profiles = []
-    profile_name = None
     profile_number = 0
     for attempt in range(5):
         try:
@@ -38,14 +36,16 @@ def create_profiles(total_profiles=1, platform="Win32", platform_version="NT 10.
     return created_profiles
 
 
-def get_profiles(max_profiles=1, platform="Win32", platform_version="NT 10.0", chrome_version="148.0.7778.168", one_time_profile=True):
+def get_profiles(max_profiles=1, credentials=None, platform="Win32", platform_version="NT 10.0", chrome_version="148.0.7778.168", one_time_profile=True):
     # Load proxies
     with open("proxies.txt", "r") as f:
         proxies_txt = f.readlines()
 
     proxies_str = [proxy.strip() for proxy in proxies_txt]
-
-    proxy_pool = [f"http://{proxy.split(':')[2]}:{proxy.split(':')[3]}@{proxy.split(':')[0]}:{proxy.split(':')[1]}" for proxy in proxies_str]
+    proxy_pool = [
+        f"http://{p.split(':')[2]}:{p.split(':')[3]}@{p.split(':')[0]}:{p.split(':')[1]}"
+        for p in proxies_str
+    ]
     used_proxies = []
 
     def get_proxy():
@@ -57,25 +57,16 @@ def get_profiles(max_profiles=1, platform="Win32", platform_version="NT 10.0", c
         used_proxies.append(proxy)
         return proxy
 
-    df = pd.read_csv("login_credentials.csv")
-    emails = df["email"].tolist()
-    passwords = df["password"].tolist()
-
     profiles_created = create_profiles(max_profiles, platform, platform_version, chrome_version, one_time_profile)
-    identory_profiles = profiles_created
 
     profiles = []
-
-    for i, profile in enumerate(identory_profiles):
-        idx = i % len(emails)  # cycle back to 0 when i exceeds email count
+    for i, profile in enumerate(profiles_created):
+        email, password = credentials[i] if credentials else (None, None)
         profiles.append({
             "profile_id": profile["id"],
             "proxy": get_proxy(),
-            "email": emails[idx],
-            "password": passwords[idx]
+            "email": email,
+            "password": password
         })
 
     return profiles
-
-# p = create_profiles(100)
-# print(p)
