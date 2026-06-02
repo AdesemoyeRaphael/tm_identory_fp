@@ -22,7 +22,7 @@ class TMWorker:
         self.profile_id = profile_id
         self.identory = IdentoryWrapper(
             os.getenv("IDENTORY_API_KEY"),
-            auto_launch=False
+            auto_launch=True
         )
         self.playwright = None
         self.browser = None
@@ -368,7 +368,7 @@ class TMWorker:
         webgl_renderer = (
             f"ANGLE ({profile_details['videoCard']['renderer']} "
             f"{profile_details['videoCardDeviceId']} "
-            f"{profile_details['direct3dVersion']}, D3D{directx_type})"
+            f"{profile_details['direct3dVersion']}, {directx_type})"
         )
 
         custom_web_gpu_vendor = profile_details['customWebGPUVendor']
@@ -477,15 +477,23 @@ class TMWorker:
         if "intel" in r:
             vendor = "intel"
             intel_map = [
-                # Gen 12.7 - Alchemist (Arc)
-                (["arc a7", "arc a5", "arc a3", "arc alchemist"], "gen-12.7"),
+                # Gen 12.7 - Alchemist (Arc dGPU)
+                (["arc a7", "arc a5", "arc a3", "arc alchemist",
+                "a380", "a770", "a750"], "gen-12.7"),
+                # Gen 12+ - Meteor Lake / Arrow Lake iGPU
+                (["arc(tm) graphics", "intel(r) graphics"], "gen-12.5"),
                 # Gen 12 - Xe / Tiger Lake / Alder Lake / Raptor Lake
-                (["iris xe", "uhd 7", "uhd graphics 7", "a380", "a770", "a750"], "gen-12"),
+                (["iris xe", "iris(r) xe",
+                "uhd graphics 770", "uhd graphics 750", "uhd graphics 730",
+                "uhd 7", "uhd graphics 7"], "gen-12"),
                 # Gen 11 - Ice Lake
-                (["iris plus g7", "iris plus g4", "iris plus 9"], "gen-11"),
+                (["iris plus g7", "iris plus g4", "iris plus 9",
+                "iris(r) plus graphics", "iris plus graphics"], "gen-11"),
                 # Gen 9.5 - Kaby Lake / Coffee Lake / UHD 6xx
-                (["uhd 630", "uhd 620", "uhd 610", "uhd graphics 6", "hd graphics 630",
-                "hd graphics 620", "hd graphics 610"], "gen-9.5"),
+                (["uhd 630", "uhd 620", "uhd 610",
+                "uhd graphics 6",
+                "hd graphics 640", "hd graphics 630", "hd graphics 620",
+                "hd graphics 617", "hd graphics 615", "hd graphics 610"], "gen-9.5"),
                 # Gen 9 - Skylake / HD 5xx
                 (["hd graphics 530", "hd graphics 520", "hd graphics 515",
                 "hd graphics 510", "hd 5"], "gen-9"),
@@ -506,32 +514,56 @@ class TMWorker:
                     break
 
         # ── NVIDIA ─────────────────────────────────────────────
-        elif "nvidia" in r or "geforce" in r:
+        elif "nvidia" in r or "geforce" in r or "quadro" in r or "tesla" in r:
             vendor = "nvidia"
             nvidia_map = [
-                # Ada Lovelace - RTX 40xx
+                # Blackwell - RTX 50xx
+                (["rtx 5090", "rtx 5080", "rtx 5070", "rtx 5060", "rtx 5050",
+                "blackwell"], "blackwell"),
+                # Ada Lovelace - RTX 40xx / Quadro Ada
                 (["rtx 4090", "rtx 4080", "rtx 4070", "rtx 4060", "rtx 4050",
+                "rtx 4000 ada", "rtx 4500 ada", "rtx 5000 ada",
                 "ada lovelace"], "ada-lovelace"),
-                # Turing - RTX 20xx / GTX 16xx / Quadro RTX 3000-6000
-                (["rtx 2080", "rtx 2070", "rtx 2060", "rtx 2050",
-                "gtx 1660", "gtx 1650",
-                "quadro rtx 3000", "quadro rtx 4000", "quadro rtx 5000", "quadro rtx 6000",
-                "turing"], "turing"),
-                # Ampere - RTX 30xx / Quadro A-series
+                # Ampere - RTX 30xx / Quadro A-series / RTX A-series
                 (["rtx 3090", "rtx 3080", "rtx 3070", "rtx 3060", "rtx 3050",
                 "rtx a6000", "rtx a5000", "rtx a4000", "rtx a3000", "rtx a2000",
-                "ampere"], "ampere"),
-                # Volta
-                (["titan v", "volta"], "volta"),
-                # Pascal - GTX 10xx
-                (["gtx 1080", "gtx 1070", "gtx 1060", "gtx 1050",
-                "gtx 1030", "pascal"], "pascal"),
-                # Maxwell - GTX 9xx / 750
+                "rtx a1000", "rtx a500",
+                "quadro a", "ampere"], "ampere"),
+                # Turing - RTX 20xx / GTX 16xx / Quadro RTX
+                (["rtx 2080", "rtx 2070", "rtx 2060", "rtx 2050",
+                "gtx 1660", "gtx 1650", "gtx 1630",
+                "quadro rtx 3000", "quadro rtx 4000", "quadro rtx 5000",
+                "quadro rtx 6000", "quadro rtx 8000",
+                "turing"], "turing"),
+                # Volta - Titan V / Quadro GV100
+                (["titan v", "quadro gv100", "volta"], "volta"),
+                # Pascal - GTX 10xx / Titan X Pascal / Quadro P-series
+                (["gtx 1080", "gtx 1070", "gtx 1060", "gtx 1050", "gtx 1030",
+                "titan xp", "titan x (pascal)",
+                "quadro p6000", "quadro p5000", "quadro p4000",
+                "quadro p2000", "quadro p1000", "quadro p620", "quadro p400",
+                "pascal"], "pascal"),
+                # Maxwell - GTX 9xx / 750 / Titan X / Quadro M-series
                 (["gtx 980", "gtx 970", "gtx 960", "gtx 950",
-                "gtx 750", "maxwell"], "maxwell"),
-                # Kepler - GTX 7xx / 6xx
-                (["gtx 780", "gtx 770", "gtx 760", "gtx 750",
-                "gtx 680", "gtx 670", "gtx 660", "kepler"], "kepler"),
+                "gtx 750", "titan x",
+                "quadro m6000", "quadro m5000", "quadro m4000",
+                "quadro m2000", "quadro m1000", "quadro m620", "quadro m400",
+                "maxwell"], "maxwell"),
+                # Kepler - GTX 7xx / 6xx / Titan / Quadro K-series
+                (["gtx 780", "gtx 770", "gtx 760", "gtx 740", "gtx 730", "gtx 720", "gtx 710",
+                "gtx 680", "gtx 670", "gtx 660", "gtx 650", "gtx 640", "gtx 630",
+                "gtx titan",
+                "quadro k6000", "quadro k5000", "quadro k4000",
+                "quadro k2000", "quadro k1000", "quadro k620", "quadro k420",
+                "kepler"], "kepler"),
+                # Fermi - GTX 5xx / 4xx / Quadro 4000-6000
+                (["gtx 590", "gtx 580", "gtx 570", "gtx 560", "gtx 550", "gtx 520",
+                "gtx 480", "gtx 470", "gtx 460",
+                "quadro 6000", "quadro 5000", "quadro 4000",
+                "fermi"], "fermi"),
+                # Tesla - GTX 2xx / 8xxx / 9xxx
+                (["gtx 295", "gtx 285", "gtx 280", "gtx 275", "gtx 260",
+                "8800", "9800", "tesla"], "tesla"),
             ]
             for keywords, arch in nvidia_map:
                 if any(k in r for k in keywords):
@@ -542,29 +574,53 @@ class TMWorker:
         elif "amd" in r or "radeon" in r or "ati" in r:
             vendor = "amd"
             amd_map = [
-                # RDNA 3 - RX 7xxx
+                # RDNA 4 - RX 9xxx
+                (["rx 9070", "rx 9060", "rx 9050", "rdna 4"], "rdna-4"),
+                # RDNA 3.5 - Ryzen AI 300 iGPU
+                (["radeon 890m", "radeon 880m", "radeon 870m", "rdna 3.5"], "rdna-3.5"),
+                # RDNA 3 - RX 7xxx / Ryzen 7040 iGPU
                 (["rx 7900", "rx 7800", "rx 7700", "rx 7600", "rx 7500",
+                "radeon 780m", "radeon 760m", "radeon 740m",
                 "rdna 3"], "rdna-3"),
-                # RDNA 2 - RX 6xxx
+                # RDNA 2 - RX 6xxx / Ryzen 5000-6000 iGPU
                 (["rx 6950", "rx 6900", "rx 6800", "rx 6700", "rx 6600",
-                "rx 6500", "rx 6400", "rdna 2"], "rdna-2"),
+                "rx 6500", "rx 6400",
+                "radeon rx vega 11", "radeon rx vega 8", "radeon rx vega 6",
+                "radeon(tm) graphics", "radeon(tm) rx vega",
+                "radeon 680m", "rdna 2"], "rdna-2"),
                 # RDNA 1 - RX 5xxx
-                (["rx 5700", "rx 5600", "rx 5500", "rx 5300",
+                (["rx 5700", "rx 5600", "rx 5500", "rx 5300", "rx 5500m",
                 "rdna"], "rdna-1"),
-                # Vega
-                (["vega 64", "vega 56", "radeon vii", "vega"], "gcn-5"),
-                # Polaris - RX 4xx / 5xx
+                # Vega / GCN 5 - RX Vega / Radeon VII / Pro Vega
+                (["vega 64", "vega 56", "vega 20", "vega 10",
+                "radeon vii", "pro vega", "vega"], "gcn-5"),
+                # Polaris / GCN 4 - RX 4xx / 5xx / Pro 500
                 (["rx 590", "rx 580", "rx 570", "rx 560", "rx 550",
-                "rx 480", "rx 470", "rx 460", "polaris"], "gcn-4"),
-                # Fiji / Fury
-                (["fury x", "fury", "fiji"], "gcn-3"),
-                # Hawaii - R9 290
+                "rx 480", "rx 470", "rx 460",
+                "pro 580", "pro 560", "pro 555",
+                "polaris"], "gcn-4"),
+                # Fiji / Tonga / GCN 3 - R9 Fury / Nano / 390 / 380 / 300 series
+                (["fury x", "fury", "fiji",
+                "r9 390", "r9 385", "r9 380", "r9 370", "r9 360",
+                "r9 300 series", "r9 nano",
+                "r9 285", "tonga"], "gcn-3"),
+                # Hawaii / GCN 2 - R9 290 / 295
                 (["r9 290", "r9 295", "hawaii"], "gcn-2"),
-                # Pitcairn / Tahiti - R9 280 / 270
-                (["r9 280", "r9 270", "r7 260", "tahiti", "pitcairn"], "gcn-1"),
-                # Integrated - Radeon Graphics (Ryzen APU)
-                (["radeon graphics", "radeon rx vega 11", "radeon rx vega 8",
-                "radeon vega", "radeon 680m", "radeon 780m"], "rdna-2"),
+                # Pitcairn / Tahiti / Oland / GCN 1 - R9 280 / R7 260 / R7 300 / HD 7xxx
+                (["r9 280", "r9 270", "r7 260", "r7 250",
+                "r7 300 series", "r7 360", "r7 350", "r7 340",
+                "r5 300 series", "r5 330", "r5 340",
+                "hd 7970", "hd 7950", "hd 7870", "hd 7850",
+                "hd 7790", "hd 7770", "hd 7750",
+                "tahiti", "pitcairn", "oland", "cape verde"], "gcn-1"),
+                # VLIW4 - HD 6xxx (Northern Islands)
+                (["hd 6990", "hd 6970", "hd 6950", "hd 6870", "hd 6850",
+                "hd 6790", "hd 6770", "hd 6750", "hd 6670",
+                "cayman", "barts", "turks", "caicos"], "vliw4"),
+                # VLIW5 - HD 5xxx (Evergreen)
+                (["hd 5970", "hd 5870", "hd 5850", "hd 5830", "hd 5770",
+                "hd 5750", "hd 5670", "hd 5570",
+                "cypress", "juniper", "redwood", "cedar"], "vliw5"),
             ]
             for keywords, arch in amd_map:
                 if any(k in r for k in keywords):
