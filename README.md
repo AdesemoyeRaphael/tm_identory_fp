@@ -7,9 +7,9 @@ A fingerprint viability tester for Ticketmaster using Identory anti-detect brows
 ## How It Works
 
 1. Clears existing fingerprint records and browser profiles for a fresh run
-2. Creates fresh Identory profiles based on the configured OS/browser settings
-3. Assigns each profile a credential pair from `login_credentials.csv` and a proxy from `proxies.txt`
-4. Launches profiles in batches as separate processes
+2. Loads all credentials from `login_credentials.csv` once at startup
+3. For each batch: creates fresh Identory profiles, assigns credentials via global round-robin, and assigns proxies
+4. Launches each batch as separate processes
 5. Each worker navigates to the target URL and attempts login
 6. Detects outcome and classifies the fingerprint as `clean`, `flagged`, or `blocked`
 7. Saves the full raw Identory profile JSON to `browser_profiles/`
@@ -114,7 +114,7 @@ All configuration is handled via `.env`:
 |---|---|---|
 | `MIN_PROFILES` | `0` | Start index of profiles to use |
 | `MAX_PROFILES` | `3` | Total number of profiles to create and run |
-| `BATCH_SIZE` | `5` | Profiles launched per batch |
+| `BATCH_SIZE` | `5` | Profiles created and launched per batch |
 | `BATCH_DELAY` | `10` | Seconds to wait after a batch completes before starting the next |
 | `OS_TYPE` | `Win32` | Platform passed to Identory profile creation |
 | `OS_VERSION` | `NT 10.0.2` | Platform version (NT 10.0.2 = Windows 11) |
@@ -127,6 +127,19 @@ All configuration is handled via `.env`:
 
 ```bash
 python manager.py
+```
+
+---
+
+## Credential Round-Robin
+
+Credentials are loaded once from `login_credentials.csv` at startup and distributed across all batches using a global offset — so each worker across every batch gets a unique credential slot that cycles round-robin without resetting between batches.
+
+For example with 3 credentials and `BATCH_SIZE=2`:
+```
+Batch 1 → credential 0, credential 1
+Batch 2 → credential 2, credential 0
+Batch 3 → credential 1, credential 2
 ```
 
 ---
@@ -177,9 +190,9 @@ Each saved record contains:
 ## Notes
 
 - Identory must be running locally before launching the manager
-- Fresh profiles are created on every run based on the env config
+- Profiles are created batch by batch — only the current batch's profiles are created before it runs
 - Both `fingerprints/` records and `browser_profiles/` are cleared at startup on every run
-- Credentials cycle round-robin if profiles outnumber credential pairs
+- Credentials cycle round-robin globally across all batches without resetting
 - Collation runs after each batch and again at the end as a final sweep
 - Individual fingerprint files are deleted after collation; only the `_records.json` files are kept
-- Record counts per security level are logged after each batch so you can track progress
+- Record counts per security level are logged after each batch so you can track progress toward your target
