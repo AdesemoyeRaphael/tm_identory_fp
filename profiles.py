@@ -7,7 +7,7 @@ load_dotenv()
 
 
 def create_profiles(total_profiles=1, platform="Win32", platform_version="NT 10.0", chrome_version="148.0.7778.168", one_time_profile=True):
-    identory = IdentoryWrapper(os.getenv("IDENTORY_API_KEY"))
+    identory = IdentoryWrapper(os.getenv("IDENTORY_API_KEY"), auto_launch=True)
     created_profiles = []
     profile_name = None
     profile_number = 0
