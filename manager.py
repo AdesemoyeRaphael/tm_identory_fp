@@ -5,6 +5,7 @@ import os
 import json
 import ast
 import math
+import pandas as pd
 from multiprocessing import Process
 from worker import run_worker
 from profiles import get_profiles
@@ -35,6 +36,14 @@ SECURITY_LEVELS = ["clean", "flagged", "blocked"]
 
 def worker_wrapper(profile_id, email, password, proxy):
     run_worker(profile_id, email, password, proxy)
+
+
+def load_credentials():
+    """Load credentials once from CSV and return as list of (email, password) tuples."""
+    df = pd.read_csv("login_credentials.csv")
+    emails = df["email"].tolist()
+    passwords = df["password"].tolist()
+    return list(zip(emails, passwords))
 
 
 def clear_existing_records(base_dir: str = "fingerprints") -> None:
@@ -126,6 +135,10 @@ if __name__ == "__main__":
     clear_existing_records()
     clear_browser_profiles()
 
+    # Load credentials once — shared across all batches
+    credentials = load_credentials()
+    credential_offset = 0
+
     total_batches = math.ceil((MAX_PROFILES - MIN_PROFILES) / BATCH_SIZE)
     profiles_remaining = MAX_PROFILES - MIN_PROFILES
 
@@ -139,10 +152,18 @@ if __name__ == "__main__":
         batch_size = min(BATCH_SIZE, profiles_remaining)
         profiles_remaining -= batch_size
 
+        # Slice credentials for this batch using global offset, cycling round-robin
+        batch_credentials = [
+            credentials[(credential_offset + i) % len(credentials)]
+            for i in range(batch_size)
+        ]
+        credential_offset += batch_size
+
         logger.info(f"Batch {batch_num}/{total_batches} — creating {batch_size} profiles...")
 
         batch = get_profiles(
             batch_size,
+            batch_credentials,
             get_profiles_args['platform'],
             get_profiles_args['platform_version'],
             get_profiles_args['chrome_version'],
