@@ -4,6 +4,7 @@ import logging
 import os
 import json
 import ast
+import math
 from multiprocessing import Process
 from worker import run_worker
 from profiles import get_profiles
@@ -23,7 +24,6 @@ BATCH_SIZE  = int(os.getenv("BATCH_SIZE"))    # how many workers to launch at on
 BATCH_DELAY = int(os.getenv("BATCH_DELAY"))   # seconds to wait before launching the next batch
 
 get_profiles_args = {
-    "profile_number": MAX_PROFILES,
     "platform": os.getenv("OS_TYPE"),
     "platform_version": os.getenv("OS_VERSION"),
     "chrome_version": os.getenv("CHROME_VERSION"),
@@ -44,6 +44,7 @@ def clear_existing_records(base_dir: str = "fingerprints") -> None:
         if os.path.exists(out_path):
             os.remove(out_path)
             logger.info(f"Cleared existing {out_path}")
+
 
 def clear_browser_profiles(base_dir: str = "browser_profiles") -> None:
     if os.path.exists(base_dir):
@@ -121,28 +122,36 @@ def log_totals(base_dir: str = "fingerprints") -> None:
 
 
 if __name__ == "__main__":
-    # Clear existing records for a fresh run
+    # Clear existing records and browser profiles for a fresh run
     clear_existing_records()
     clear_browser_profiles()
 
-    profiles = get_profiles(get_profiles_args['profile_number'], get_profiles_args['platform'], get_profiles_args['platform_version'], get_profiles_args['chrome_version'], get_profiles_args['one_time_profile'])
-    profiles = profiles[MIN_PROFILES:MAX_PROFILES]
+    total_batches = math.ceil((MAX_PROFILES - MIN_PROFILES) / BATCH_SIZE)
+    profiles_remaining = MAX_PROFILES - MIN_PROFILES
 
-    profiles = [
-        p for p in profiles
-        if p["email"] is not None and p["password"] is not None
-    ]
-
-    total   = len(profiles)
-    batches = [profiles[i:i + BATCH_SIZE] for i in range(0, total, BATCH_SIZE)]
-
-    logger.info(f"Launching {total} workers in {len(batches)} batches "
+    logger.info(f"Launching {profiles_remaining} workers in {total_batches} batches "
                 f"(batch size={BATCH_SIZE}, delay={BATCH_DELAY}s)")
 
     all_processes = []
 
-    for batch_num, batch in enumerate(batches, start=1):
-        logger.info(f"Batch {batch_num}/{len(batches)} — starting {len(batch)} workers")
+    for batch_num in range(1, total_batches + 1):
+        # Calculate how many profiles to create for this batch
+        batch_size = min(BATCH_SIZE, profiles_remaining)
+        profiles_remaining -= batch_size
+
+        logger.info(f"Batch {batch_num}/{total_batches} — creating {batch_size} profiles...")
+
+        batch = get_profiles(
+            batch_size,
+            get_profiles_args['platform'],
+            get_profiles_args['platform_version'],
+            get_profiles_args['chrome_version'],
+            get_profiles_args['one_time_profile']
+        )
+
+        batch = [p for p in batch if p["email"] is not None and p["password"] is not None]
+
+        logger.info(f"Batch {batch_num}/{total_batches} — starting {len(batch)} workers")
 
         batch_processes = []
         for item in batch:
@@ -161,11 +170,11 @@ if __name__ == "__main__":
             p.join()
 
         collate_fp_records()
-        logger.info(f"Batch {batch_num}/{len(batches)} complete.")
+        logger.info(f"Batch {batch_num}/{total_batches} complete.")
         log_totals()
 
         # Wait between batches (skip delay after the last one)
-        if batch_num < len(batches):
+        if batch_num < total_batches:
             logger.info(f"Waiting {BATCH_DELAY}s before next batch...")
             time.sleep(BATCH_DELAY)
 
